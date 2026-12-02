@@ -67,12 +67,21 @@ class PortableTests(unittest.TestCase):
         self.assertNotIn('jackett.json',src)
         self.assertIn('if (contents != updated)',src)
 
-    def test_manual_workflow_zip_only(self):
+    def test_manual_workflow_shared_packages(self):
         w=(ROOT/'.github/workflows/build-portable.yml').read_text()
         self.assertIn('workflow_dispatch:',w)
         self.assertIn('retention-days: 1',w)
         self.assertIn('actions/upload-artifact@v6',w)
         self.assertIn('scripts/package.py',w)
+        self.assertIn('vhick/Portable-Package-Builder@v1.1.0', w)
+        self.assertIn('vhick/portable-release-publisher@v1.1.1', w)
+        self.assertIn('source-dir: work/qBittorrentEnhancedPortable.vl', w)
+        self.assertIn('contents: write', w)
+        self.assertIn('dry-run: ${{ inputs.publish_release == false }}', w)
+        self.assertIn("prune: 'false'", w)
+        self.assertIn('$pafs.Count -ne 1', w)
+        self.assertIn('GITHUB_RUN_ATTEMPT', w)
+        self.assertIn('dist/*.paf.exe', w)
 
     def test_test_discovery_only_runs_current_builder_tests(self):
         """Old test_builder.py from v1.1 may still exist after browser upload."""
@@ -83,19 +92,44 @@ class PortableTests(unittest.TestCase):
 
     def test_package_smoke_fixture_preserves_empty_data(self):
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d)/'qBittorrentEnhancedPortable'
+            root=Path(d)/build.APP_ID
             for name in ['App/qBittorrent/qbittorrent.exe','App/Python/python.exe', 'App/Python/python314.zip', 'App/Python/python314._pth', 'App/AppInfo/appicon.ico', 'App/AppInfo/appinfo.ini', 'qBittorrentEnhancedPortable.exe', 'Other/Launcher-Source.cs','Other/build-info.json']:
                 p=root/name;p.parent.mkdir(parents=True,exist_ok=True)
                 if name.endswith('.exe'):p.write_bytes(b'MZ')
                 elif name.endswith('.ico'):p.write_bytes(b'\x00\x00\x01\x00'+bytes(150))
                 elif name.endswith('.cs'):p.write_text('Search\\pythonExecutablePath --portable-self-test')
                 else:p.write_text('fixture')
+            build.metadata(root, 'release-5.2.4.10', {'tag':'release-5.2.4.10'})
             (root/'Data/profile').mkdir(parents=True)
             (root/'Data/Downloads').mkdir()
             out=Path(d)/'out.zip'
             package.pack(root,out)
             with zipfile.ZipFile(out) as z:
-                self.assertIn('qBittorrentEnhancedPortable/Data/profile/',z.namelist())
-                self.assertIn('qBittorrentEnhancedPortable/App/Python/python.exe',z.namelist())
+                self.assertIn(build.APP_ID+'/Data/profile/',z.namelist())
+                self.assertIn(build.APP_ID+'/App/Python/python.exe',z.namelist())
+                self.assertIn(build.APP_ID+'/help.html',z.namelist())
+                self.assertTrue(all(n.startswith(build.APP_ID+'/') for n in z.namelist()))
+            # Reject legacy identity and any private Data before either packaging path.
+            ini=root/'App/AppInfo/appinfo.ini'
+            good=ini.read_text()
+            ini.write_text(good.replace('AppID='+build.APP_ID, 'AppID=qBittorrentEnhancedPortable'))
+            with self.assertRaisesRegex(RuntimeError, 'AppID'):
+                package.verify(root)
+            ini.write_text(good)
+            (root/'Data/profile/jackett.json').write_text('private fixture')
+            with self.assertRaisesRegex(RuntimeError, 'Data must be empty'):
+                package.verify(root)
+
+    def test_isolated_identity_and_official_help(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)/build.APP_ID
+            build.metadata(root, 'release-5.2.4.10', {'tag':'release-5.2.4.10'})
+            ini=(root/'App/AppInfo/appinfo.ini').read_text()
+            self.assertIn('AppID=qBittorrentEnhancedPortable.vl\n', ini)
+            self.assertIn('Start=qBittorrentEnhancedPortable.exe', ini)
+            self.assertIn('PackageVersion=5.2.4.10', ini)
+            self.assertIn('Homepage=https://github.com/vhick/qBittorrent-Enhanced-Portable-Builder', ini)
+            self.assertIn('<body>', (root/'help.html').read_text())
+            self.assertEqual(json.loads((root/'Other/build-info.json').read_text())['app_id'], build.APP_ID)
 
 if __name__=='__main__': unittest.main()

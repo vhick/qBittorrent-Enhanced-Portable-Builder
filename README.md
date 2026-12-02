@@ -1,26 +1,26 @@
-# qBittorrent Enhanced Edition Portable Builder v1.3
+# qBittorrent Enhanced Edition Portable Builder v1.4
 
-A manually triggered, ZIP-only Windows x64 GitHub Actions builder for [c0re100/qBittorrent-Enhanced-Edition](https://github.com/c0re100/qBittorrent-Enhanced-Edition), with an isolated built-in Python runtime for **qBittorrent Search and Jackett plugins**.
+A manually triggered, ZIP + selected PAF installer Windows x64 GitHub Actions builder for [c0re100/qBittorrent-Enhanced-Edition](https://github.com/c0re100/qBittorrent-Enhanced-Edition), with an isolated built-in Python runtime for **qBittorrent Search and Jackett plugins**.
 
-## v1.3 fix — GitHub Actions fails in "Run tests" (Oct 26, 2026)
+## v1.4 / b1r4 — Independent identity and shared actions
 
-**What the uploaded job log showed:** 17 of 21 tests passed, but four tests in the obsolete `tests/test_builder.py` file (from v1.1) failed. The current v1.2 file, `tests/test_portable_builder.py`, passed all 11 of its tests. The job never reached the downloading or packaging steps.
+This revision starts from the user-confirmed working v1.3 builder. The application code and Python 3.14.10 configuration logic are unchanged; only launcher version/help text, packaging metadata and the workflow are updated.
 
-**Why:** Uploading v1.2 files through GitHub's website replaced matching filenames, but **did not delete outdated repository files**. The earlier test suite expected old launcher and workflow strings and falsely failed against the changed design.
+- AppID and package directory: `qBittorrentEnhancedPortable.vl` (previously `qBittorrentEnhancedPortable`). The original launcher remains `qBittorrentEnhancedPortable.exe` and Control.Start points to it. Menu name includes `(VL)`. This is an independent package, not the official PortableApps.com listing.
+- Shared installer action: `vhick/Portable-Package-Builder@v1.1.0`. Choose exactly one engine: `custom-nsis` (default) or `official` (vendored PortableApps.com Installer 3.9.24 template). Application-specific root `help.html` is generated for the official engine.
+- Shared publishing action: `vhick/portable-release-publisher@v1.1.1`. Publishing is opt-in through `publish_release`; unchecked means dry-run. Both formats are verified before publication. The publisher generates SHA256SUMS.txt when publishing. Pruning is off; existing releases are not overwritten or deleted.
+- A release tag contains the resolved upstream version, b1r4, builder commit, selected engine and run/attempt number. This avoids conflicting tags for separate builds whose binary/archive timestamps may differ. Repeated publishing creates separate releases, not replacement uploads.
+- The v1.3 targeted test discovery and 15-second launcher self-test are retained. Old `tests/test_builder.py` is ignored; delete obsolete v1.1 files when convenient. No user Data belongs in this builder repository.
 
-**What v1.3 changes:** The workflow now discovers only `test_portable_builder.py`, so old tests left in the GitHub repository cannot block a new build. A new regression test protects that filter. The build prints a warning if obsolete `tests/test_builder.py` is still present. The Python runtime, launcher, app packaging, and private `Data` layout are unchanged.
+## Migrate an existing v1.3 portable installation
 
-**Important one-time GitHub repository cleanup (browser only):**
+1. Fully quit qBittorrent and PortableApps Platform. Back up the entire existing portable folder, particularly Data, to a location outside the Platform's PortableApps directory.
+2. Rename the existing portable app directory to `qBittorrentEnhancedPortable.vl`. Do not leave another old copy in the Platform's scanned directory. If that new directory already exists, stop and make separate backups rather than merging blindly.
+3. Extract the v1.4 application ZIP into a temporary location and replace only App, Other, help.html, and the root launcher in the renamed folder. Keep the existing Data directory intact. Alternatively, select that exact renamed folder when installing the PAF; the ZIP migration is recommended for the first transition because it makes the preserved Data explicit. Never run an installer over a running client.
+4. Start the root launcher. Verify saved torrents and plugins, bundled Python path and Jackett connectivity. The launcher updates the managed Python path and matching default download path, but it does not rewrite individual torrent save paths. If files were inside the renamed directory, correct their locations in qBittorrent and recheck before resuming; do not delete or re-download them accidentally.
+5. Reopen PortableApps Platform and refresh the menu. Confirm the new (VL) entry launches, then check for updates. A separate AppID is intended to avoid the official update catalog match, but this must be verified with your installed Platform. Old shortcuts and menu favorites may need refreshing.
 
-1. Go to your repository's **Code → tests → test_builder.py** (old v1.1 file).
-2. Click the **...** menu → **Delete file**, then commit the deletion. Never delete `tests/test_portable_builder.py`.
-3. In **scripts**, if still present, delete obsolete v1.1 files: `resolve_release.py`, `extract_icon.py`, `package_app.py`, and `verify_package.py` (only if those exact names exist). Keep new v1.3 `build.py`, `icon.py`, `package.py`.
-4. Upload all **eight v1.3 builder files** into your repository root, keeping `.github/workflows/build-portable.yml` in its original path. Commit the replacements.
-5. Launch **a fresh** workflow from Actions → Build qBittorrent Enhanced Portable (Manual) → Run workflow. Do not use **Re-run jobs** on the failed commit.
-
-The test-filter fix works even if you cannot delete the old files immediately. Cleanup keeps the repository tidy and prevents confusion on later changes. This affects the GitHub builder repository only — **do not delete your portable app `Data` folder**.
-
-**Validation:** The new test filter is validated locally. A Windows build, live search plugins, and a running Jackett server must still be tested separately.
+For an immediate temporary fix on v1.3, after closing both applications and backing up, edit App/AppInfo/appinfo.ini under [Details] to set AppID=qBittorrentEnhancedPortable.vl. Keep Control.Start unchanged. The full v1.4 upgrade aligns the package directory and metadata as well.
 
 ## What v1.2 fixes
 
@@ -34,21 +34,18 @@ The original application icon is extracted from the publisher's executable. The 
 
 ## How to build (browser only)
 
-1. Download and extract this v1.3 builder ZIP.
-2. Open your existing `qBittorrent-Enhanced-Portable-Builder` GitHub repository.
-3. Upload all the extracted files to the repository root, preserving `.github/workflows/build-portable.yml`, and **replace the previous versions**. Commit to `main`. Remove old v1.1 files as described above if they are still present.
-4. Click **Actions → Build qBittorrent Enhanced Portable (Manual) → Run workflow**. Leave `upstream_tag` set to `latest`, or choose a published tag such as `release-5.2.4.10`.
-5. When it succeeds, download the `qBittorrent-Enhanced-Portable-Windows-x64` artifact. Inside it is the final portable application ZIP.
-6. **Completely exit** your old portable qBittorrent, including its tray icon. Make a copy of your entire **old `Data` folder**.
-7. Extract the new application ZIP into a temporary location. **Replace your old `App`, `Other`, and root `qBittorrentEnhancedPortable.exe`** with the new files; **keep your existing `Data` folder unchanged**.
-8. Launch using the root **`qBittorrentEnhancedPortable.exe`**. Open **Tools → Options → Advanced → Python executable path**. It should point inside your portable folder at `App\Python\python.exe` (without surrounding quotation marks). Check **View → Search Engine** and try a trusted plugin.
-
-**Do not use “Re-run jobs” on the old run.** Trigger a new run after committing v1.3. The artifact is kept for one day.
+1. Extract this v1.4 builder ZIP and replace the eight matching repository files in `vhick/qBittorrent-Enhanced-Portable-Builder`, preserving `.github/workflows/build-portable.yml`. Commit to main. Keep the current `tests/test_portable_builder.py`.
+2. Open Actions → Build qBittorrent Enhanced Portable (Manual) → Run workflow. Use `upstream_tag: latest` or the exact stable release tag you want (for baseline testing use your previously working tag).
+3. Choose `installer_engine: custom-nsis` or `official`. Each build produces a ZIP and exactly one PAF. First validate with `publish_release` unchecked. Download the artifact `qBittorrent-Enhanced-Portable-Windows-x64` within one day.
+4. Test the ZIP and chosen PAF on a disposable copy, including a Data-preserving upgrade. Check the Platform updater does not offer the official package for the new AppID. Test search and Jackett again.
+5. To publish, launch a fresh workflow with `publish_release` checked. The shared publisher uses the calling repository's GITHUB_TOKEN and job-level contents: write; no PAT is needed. Publication is public if the calling repository is public. Verify upstream source redistribution and licensing obligations before enabling publication.
+6. Download packages from the repository's Releases page after publication. The publisher generates SHA256SUMS.txt. Older releases are retained (no pruning). For a new commit, start a new workflow rather than rerunning a job attached to the old commit.
 
 ## The final portable ZIP
 
 ```text
-qBittorrentEnhancedPortable/
+qBittorrentEnhancedPortable.vl/
+├── help.html                              ← application-specific help
 ├── qBittorrentEnhancedPortable.exe        ← launch this
 ├── App/
 │   ├── qBittorrent/                       ← original untouched program and Qt libraries
@@ -99,3 +96,9 @@ The **Jackett Python plugin** and the **Jackett server/application** are differe
 The workflow tests the actual bundled Python executable, several standard modules used by plugins, original icon and compiled launcher's headless configuration self-test. The portable ZIP structure is also verified. It does not simulate a real Windows desktop qBittorrent search or a live Jackett server connection.
 
 If a GitHub build fails, download the failed run's logs ZIP and share that ZIP. If a plugin fails after the app starts, a screenshot of the exact Search error and Python executable field is more useful than deleting existing profiles.
+
+## Validation and redistribution
+
+13 local tests cover the v1.3 behavior, simulated ZIP packaging, isolated identity, root help and rejection of a legacy AppID/private Data. The Windows build, shared NSIS compilation, updater recognition and actual installer upgrade have not been run locally. The shared installer engine's use of vendor template source does not imply PortableApps.com endorsement.
+
+The official application is GPL-licensed. Review and fulfill corresponding-source and license-notice requirements for the exact binary being redistributed (see upstream tagged source in Other/build-info.json), plus CPython and all included third-party components. A link or automated installer alone does not certify licensing compliance. The release publisher accepts only ZIP and PAF assets; arrange any additional required corresponding-source distribution separately.

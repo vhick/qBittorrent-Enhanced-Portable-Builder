@@ -9,14 +9,30 @@ on:
         default: latest
         type: string
 
+      installer_engine:
+        description: 'Installer engine (ZIP is always produced)'
+        type: choice
+        required: true
+        default: custom-nsis
+        options:
+          - custom-nsis
+          - official
+      publish_release:
+        description: 'Publish ZIP and installer to GitHub Releases (otherwise validate only)'
+        type: boolean
+        default: false
+        required: true
+
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build Windows x64 portable ZIP with Python search support
+    name: Build Windows x64 portable ZIP and PAF with Python search support
+    permissions:
+      contents: write
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout builder
         uses: actions/checkout@v5
@@ -32,7 +48,7 @@ jobs:
           python -m pip install --disable-pip-version-check pefile==2024.8.26 Pillow==11.3.0
           if ($LASTEXITCODE -ne 0) { throw 'Python packaging dependency install failed' }
 
-      - name: Run current v1.3 tests (ignore leftover v1.1 tests)
+      - name: Run current v1.4 tests (ignore leftover v1.1 tests)
         shell: pwsh
         run: |
           # Uploading replacement files to GitHub DOES NOT delete files from
@@ -59,7 +75,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = (Resolve-Path 'work/qBittorrentEnhancedPortable/App/Python/python.exe').Path
+          $exe = (Resolve-Path 'work/qBittorrentEnhancedPortable.vl/App/Python/python.exe').Path
           # Verify the ACTUAL bundled Python (rather than GitHub runner Python).
           & $exe -c "import sys, ssl, json, urllib.request, xml.etree.ElementTree, multiprocessing.dummy; assert sys.version_info[:2] == (3,14); print('Bundled Python OK:', sys.version); print('OpenSSL:', ssl.OPENSSL_VERSION)"
           if ($LASTEXITCODE -ne 0) { throw 'Bundled Python failed basic modules check' }
@@ -70,8 +86,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $source = (Resolve-Path 'work/qBittorrentEnhancedPortable/App/qBittorrent/qbittorrent.exe').Path
-          python scripts/icon.py "$source" 'work/qBittorrentEnhancedPortable/App/AppInfo/appicon.ico'
+          $source = (Resolve-Path 'work/qBittorrentEnhancedPortable.vl/App/qBittorrent/qbittorrent.exe').Path
+          python scripts/icon.py "$source" 'work/qBittorrentEnhancedPortable.vl/App/AppInfo/appicon.ico'
           if ($LASTEXITCODE -ne 0) { throw 'Original icon extraction failed' }
 
       - name: Compile and headless-test launcher
@@ -82,8 +98,8 @@ jobs:
           $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           if (!(Test-Path $compiler)) { throw 'Missing .NET Framework C# compiler' }
           $source = (Resolve-Path 'launcher/qBittorrentEnhancedPortable.cs').Path
-          $icon = (Resolve-Path 'work/qBittorrentEnhancedPortable/App/AppInfo/appicon.ico').Path
-          $root = (Resolve-Path 'work/qBittorrentEnhancedPortable').Path
+          $icon = (Resolve-Path 'work/qBittorrentEnhancedPortable.vl/App/AppInfo/appicon.ico').Path
+          $root = (Resolve-Path 'work/qBittorrentEnhancedPortable.vl').Path
           $dest = Join-Path $root 'qBittorrentEnhancedPortable.exe'
           & $compiler '/nologo' '/target:winexe' '/platform:x64' '/optimize+' "/win32icon:$icon" "/out:$dest" '/reference:System.Windows.Forms.dll' $source
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $dest)) { throw 'Launcher compilation failed' }
@@ -97,22 +113,74 @@ jobs:
           } finally { $p.Dispose() }
           Write-Host 'Launcher self-test passed'
           # Embed the portable launcher source in the final app, not user data.
-          New-Item -ItemType Directory -Force 'work/qBittorrentEnhancedPortable/Other' | Out-Null
-          Copy-Item -LiteralPath $source -Destination 'work/qBittorrentEnhancedPortable/Other/Launcher-Source.cs'
-          Copy-Item -LiteralPath 'README.md' -Destination 'work/qBittorrentEnhancedPortable/Other/PORTABLE-GUIDE.md'
+          New-Item -ItemType Directory -Force 'work/qBittorrentEnhancedPortable.vl/Other' | Out-Null
+          Copy-Item -LiteralPath $source -Destination 'work/qBittorrentEnhancedPortable.vl/Other/Launcher-Source.cs'
+          Copy-Item -LiteralPath 'README.md' -Destination 'work/qBittorrentEnhancedPortable.vl/Other/PORTABLE-GUIDE.md'
 
       - name: Verify final package and create ZIP
         timeout-minutes: 5
         shell: pwsh
         run: |
-          python scripts/package.py work/qBittorrentEnhancedPortable dist/qBittorrent-Enhanced-Portable-Windows-x64.zip
+          python scripts/package.py work/qBittorrentEnhancedPortable.vl dist/qBittorrentEnhancedPortable.vl-Windows-x64.zip
           if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP creation or validation failed' }
 
-      - name: Upload ZIP artifact
+      - name: Build selected PortableApps installer using shared builder
+        id: paf
+        uses: vhick/Portable-Package-Builder@v1.1.0
+        with:
+          source-dir: work/qBittorrentEnhancedPortable.vl
+          output-dir: dist
+          engine: ${{ inputs.installer_engine }}
+          running-exe: App\qBittorrent\qbittorrent.exe
+          package-revision: b1r4
+          timeout-seconds: '600'
+
+      - name: Validate selected packages and generate release identity
+        id: release_identity
+        shell: pwsh
+        env:
+          ENGINE: ${{ inputs.installer_engine }}
+          PAF_FILE: ${{ steps.paf.outputs.installer-file }}
+          PAF_APP_ID: ${{ steps.paf.outputs.app-id }}
+          PAF_VERSION: ${{ steps.paf.outputs.app-version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zips = @(Get-ChildItem -LiteralPath dist -File -Filter '*.zip')
+          $pafs = @(Get-ChildItem -LiteralPath dist -File -Filter '*.paf.exe')
+          if ($zips.Count -ne 1 -or $pafs.Count -ne 1) { throw 'Expected exactly one ZIP and one selected installer' }
+          if ($pafs[0].FullName -ine $env:PAF_FILE) { throw 'Installer output path mismatch' }
+          if ($env:PAF_APP_ID -cne 'qBittorrentEnhancedPortable.vl') { throw 'Shared builder AppID mismatch' }
+          $meta = Get-Content -LiteralPath 'work/qBittorrentEnhancedPortable.vl/Other/build-info.json' -Raw | ConvertFrom-Json
+          $version = $meta.tag -replace '^release-', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $version -ne $env:PAF_VERSION) { throw 'Release version mismatch' }
+          # Each explicitly triggered build has its own immutable release identity.
+          # A rebuilt archive may differ in timestamps even at the same app version.
+          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
+          $tag = "portable-v$version-b1r4-$shortSha-$env:ENGINE-run$env:GITHUB_RUN_ID-a$env:GITHUB_RUN_ATTEMPT"
+          $title = "qBittorrent Enhanced Portable VL $version (b1r4, $env:ENGINE)"
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "title=$title" >> $env:GITHUB_OUTPUT
+          Write-Host "Validated release $tag"
+
+      - name: Upload ZIP and installer artifacts
         uses: actions/upload-artifact@v6
         with:
           name: qBittorrent-Enhanced-Portable-Windows-x64
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.paf.exe
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+
+      - name: Validate or publish using shared release publisher
+        uses: vhick/portable-release-publisher@v1.1.1
+        with:
+          files: |
+            dist/*.zip
+            dist/*.paf.exe
+          tag: ${{ steps.release_identity.outputs.tag }}
+          release-title: ${{ steps.release_identity.outputs.title }}
+          keep-releases: '3'
+          prune: 'false'
+          dry-run: ${{ inputs.publish_release == false }}

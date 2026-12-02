@@ -1,7 +1,7 @@
 """Build one ZIP with a single PortableApps-compliant parent folder."""
-import json
+import configparser
+from build import APP_ID
 from pathlib import Path
-import struct
 import zipfile
 
 
@@ -9,10 +9,19 @@ def verify(root):
     expected = ['qBittorrentEnhancedPortable.exe','App/qBittorrent/qbittorrent.exe',
                 'App/Python/python.exe','App/Python/python314.zip','App/Python/python314._pth',
                 'App/AppInfo/appinfo.ini','App/AppInfo/appicon.ico',
-                'Data/profile','Data/Downloads','Other/build-info.json','Other/Launcher-Source.cs']
+                'Data/profile','Data/Downloads','Other/build-info.json','Other/Launcher-Source.cs','help.html']
+    if root.name != APP_ID:
+        raise RuntimeError('Portable directory must match the isolated AppID')
     for path in expected:
         if not (root/path).exists():
             raise RuntimeError('Missing required package item: '+path)
+    cfg = configparser.ConfigParser(interpolation=None)
+    cfg.read(root/'App/AppInfo/appinfo.ini', encoding='utf-8-sig')
+    if cfg.get('Details','AppID',fallback='') != APP_ID or cfg.get('Control','Start',fallback='') != 'qBittorrentEnhancedPortable.exe':
+        raise RuntimeError('Incorrect isolated AppID or launcher metadata')
+    help_text = (root/'help.html').read_text(encoding='utf-8')
+    if '<html' not in help_text.lower() or '<body' not in help_text.lower():
+        raise RuntimeError('Official engine requires valid root help.html')
     for path in ('qBittorrentEnhancedPortable.exe','App/qBittorrent/qbittorrent.exe','App/Python/python.exe'):
         with (root/path).open('rb') as binary:
             magic = binary.read(2)
@@ -42,8 +51,8 @@ def pack(root, output):
             elif item.is_file():
                 z.write(item,name)
     with zipfile.ZipFile(output) as z:
-        assert z.testzip() is None
-        assert all(n.startswith('qBittorrentEnhancedPortable/') for n in z.namelist())
+        if z.testzip() is not None or not all(n.startswith(APP_ID + '/') for n in z.namelist()):
+            raise RuntimeError('ZIP integrity or root directory validation failed')
     print('Final portable ZIP:',output,'size',output.stat().st_size)
 
 

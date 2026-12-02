@@ -17,7 +17,8 @@ REPO = 'c0re100/qBittorrent-Enhanced-Edition'
 PYTHON_VERSION = '3.14.10'
 PYTHON_SHA256 = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
 PYTHON_URI = f'https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip'
-USER_AGENT = 'qBittorrent-Enhanced-PortableBuilder-v1.2'
+APP_ID = 'qBittorrentEnhancedPortable.vl'
+USER_AGENT = 'qBittorrent-Enhanced-PortableBuilder-v1.4'
 
 
 def api_json(uri):
@@ -113,10 +114,10 @@ Type=PortableApps.comFormat
 Version=3.8
 
 [Details]
-Name=qBittorrent Enhanced Edition Portable
-AppID=qBittorrentEnhancedPortable
-Publisher=c0re100 & qBittorrent contributors
-Homepage=https://github.com/{REPO}
+Name=qBittorrent Enhanced Edition Portable (VL)
+AppID={APP_ID}
+Publisher=c0re100 and qBittorrent contributors; packaged by vhick
+Homepage=https://github.com/vhick/qBittorrent-Enhanced-Portable-Builder
 Category=Internet
 Description=qBittorrent Enhanced with portable settings, search plugins, and Python
 Language=Multilingual
@@ -135,11 +136,21 @@ DisplayVersion={major}.{minor}.{patch}.{extra}
 Icons=1
 Start=qBittorrentEnhancedPortable.exe
 ''', encoding='utf-8')
+    (root / 'help.html').write_text(f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>qBittorrent Enhanced Portable (VL) Help</title></head>
+<body><h1>qBittorrent Enhanced Portable (VL)</h1>
+<p>Launch qBittorrentEnhancedPortable.exe. The original app is version {major}.{minor}.{patch}.{extra}.</p>
+<p>Settings, search plugins, Jackett configuration and downloads are stored in Data. Back up Data before upgrading. Never distribute a populated Data folder. The bundled Python runtime supports search plugins; Jackett must run separately.</p>
+<p>Updates for this independent build: <a href="https://github.com/vhick/qBittorrent-Enhanced-Portable-Builder/releases">GitHub Releases</a>. Do not replace it with the PortableApps.com edition.</p>
+<p>See <a href="Other/PORTABLE-GUIDE.md">portable guide</a>, <a href="Other/SOURCE-LICENSES.txt">source and licensing information</a> and <a href="https://github.com/{REPO}/tree/{tag}">upstream source for this version</a>.</p>
+<p>Independent packaging by vhick; not an official PortableApps.com release.</p></body></html>""", encoding='utf-8')
     other = root / 'Other'
     other.mkdir(parents=True, exist_ok=True)
-    (other / 'build-info.json').write_text(json.dumps({**qbinfo, 'python_version': PYTHON_VERSION,
+    (other / 'build-info.json').write_text(json.dumps({**qbinfo, 'app_id': APP_ID, 'builder_version': '1.4',
+        'upstream_source': f'https://github.com/{REPO}/tree/{tag}', 'python_version': PYTHON_VERSION,
         'python_sha256': PYTHON_SHA256, 'python_download_url': PYTHON_URI}, indent=2)+'\n', encoding='utf-8')
-    (other / 'SOURCE-LICENSES.txt').write_text('''Original application: https://github.com/c0re100/qBittorrent-Enhanced-Edition
+    (other / 'SOURCE-LICENSES.txt').write_text(f'''Exact upstream source: https://github.com/{REPO}/tree/{tag}
+Original application: https://github.com/c0re100/qBittorrent-Enhanced-Edition
 License: consult the original application's COPYING/license and repo.
 Portable Python: https://www.python.org/downloads/release/python-31410/
 Python Software Foundation License: https://docs.python.org/3/license.html
@@ -165,7 +176,7 @@ def main():
         raise RuntimeError('Unexpected official installer download URL')
     root = Path(opts.out).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    application = root / 'qBittorrentEnhancedPortable'
+    application = root / APP_ID
     if application.exists():
         shutil.rmtree(application)
     app = application / 'App'

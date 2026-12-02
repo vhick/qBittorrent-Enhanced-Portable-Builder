@@ -1,4 +1,4 @@
-// qBittorrent Enhanced Edition Portable Builder v1.2
+// qBittorrent Enhanced Edition Portable Builder v1.4
 // Uses an isolated profile and the bundled Python runtime for search plugins.
 // No global PATH/registry changes. Original icon supplied at build time.
 using System;
@@ -30,7 +30,7 @@ internal static class PortableLauncher
             string profile = Path.Combine(data, "profile");
             string downloads = Path.Combine(data, "Downloads");
             if (!File.Exists(app)) throw new FileNotFoundException("Missing App\\qBittorrent\\qbittorrent.exe", app);
-            if (!File.Exists(python)) throw new FileNotFoundException("Missing App\\Python\\python.exe. Please extract the complete v1.2 ZIP.", python);
+            if (!File.Exists(python)) throw new FileNotFoundException("Missing App\\Python\\python.exe. Please extract the complete portable package.", python);
             foreach (string arg in args)
             {
                 if (arg.Equals("--profile", StringComparison.OrdinalIgnoreCase) ||
